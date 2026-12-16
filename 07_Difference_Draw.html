@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Difference Art Editor</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #111;
+    color: #eee;
+    user-select: none;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px;
+    background: #1c1c1c;
+    justify-content: center;
+    align-items: center;
+    border-bottom: 1px solid #333;
+    flex-shrink: 0;
+  }
+
+  button {
+    padding: 14px 16px;
+    border: 2px solid #555;
+    background: #2a2a2a;
+    color: #eee;
+    border-radius: 12px;
+    font-size: 18px;
+    cursor: pointer;
+    min-height: 52px;
+    min-width: 52px;
+    white-space: nowrap;
+  }
+
+  button.active {
+    background: #4a90e2;
+    border-color: #4a90e2;
+    color: #fff;
+  }
+
+  button.mode-btn.active {
+    background: #2ecc71;
+    border-color: #2ecc71;
+  }
+
+  button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    background: #222;
+    border-color: #333;
+    color: #888;
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  #back {
+    background: #3a2a5a;
+    border-color: #6a4aaa;
+    color: #ddd;
+    font-weight: 600;
+  }
+  #back:hover {
+    background: #4a3a7a;
+    border-color: #8a5acc;
+  }
+
+  .divider {
+    width: 2px;
+    height: 36px;
+    background: #555;
+    margin: 0 4px;
+  }
+
+  .canvas-wrap {
+    flex: 1;
+    position: relative;
+    background: #fff;
+    overflow: hidden;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+  }
+
+  .hint {
+    font-size: 15px;
+    text-align: center;
+    padding: 10px 12px;
+    background: #1c1c1c;
+    color: #ccc;
+    flex-shrink: 0;
+    line-height: 1.4;
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <button id="back" title="Вернуться на главную страницу">← Назад</button>
+
+  <div class="divider"></div>
+
+  <button class="mode-btn active" data-mode="draw">Рисование</button>
+  <button class="mode-btn" data-mode="edit">Редактирование</button>
+
+  <div class="divider"></div>
+
+  <button class="tool active" data-tool="pen">✎ Перо</button>
+  <button class="tool" data-tool="rect">▭</button>
+  <button class="tool" data-tool="roundRect">▢</button>
+  <button class="tool" data-tool="circle">◯</button>
+  <button class="tool" data-tool="triangle">△</button>
+  <button class="tool" data-tool="roundTriangle">▽</button>
+
+  <div class="divider"></div>
+
+  <button id="undo">↩ Отмена</button>
+  <button id="clear">✕ Очистить</button>
+  <button id="save">💾 Сохранить</button>
+</div>
+
+<div class="canvas-wrap">
+  <canvas id="canvas"></canvas>
+</div>
+
+<div class="hint" id="hint">
+  Режим Рисование · Рисуй фигуры · Редактируется только последняя
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const wrap = document.querySelector('.canvas-wrap');
+const hint = document.getElementById('hint');
+
+let shapes = [];
+let currentTool = 'pen';
+let currentMode = 'draw';
+let isDrawing = false;
+let startX = 0, startY = 0;
+let currentPoints = [];
+let dpr = 1;
+
+let selectedIndex = -1;
+let activeHandle = null;
+let editStart = null;
+let originalShape = null;
+let scaleOrigin = null;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  const rect = wrap.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.scale(dpr, dpr);
+  render();
+}
+window.addEventListener('resize', resize);
+
+// ——— Крупная графичная новогодняя сцена в стиле Difference ———
+function createNewYearScene() {
+  const w = wrap.clientWidth || 400;
+  const h = wrap.clientHeight || 600;
+
+  const S = Math.min(w * 0.94, h * 0.78);
+  const cx = w / 2;
+  const groundY = h * 0.54 + S * 0.34;
+
+  // 1. Горизонтальная полоса земли (как в референсе)
+  shapes.push({
+    type: 'rect',
+    x: cx - S * 0.43,
+    y: groundY,
+    w: S * 0.86,
+    h: S * 0.055,
+    rotation: 0
+  });
+
+  // 2. Ствол ёлки
+  shapes.push({
+    type: 'rect',
+    x: cx - S * 0.045,
+    y: groundY - S * 0.10,
+    w: S * 0.09,
+    h: S * 0.10,
+    rotation: 0
+  });
+
+  // 3. Нижний ярус ёлки (крупный)
+  shapes.push({
+    type: 'triangle',
+    x: cx - S * 0.27,
+    y: groundY - S * 0.40,
+    w: S * 0.54,
+    h: S * 0.34,
+    rotation: 0
+  });
+
+  // 4. Средний ярус (перекрывает нижний → белый графичный срез)
+  shapes.push({
+    type: 'triangle',
+    x: cx - S * 0.20,
+    y: groundY - S * 0.64,
+    w: S * 0.40,
+    h: S * 0.30,
+    rotation: 0
+  });
+
+  // 5. Верхний ярус
+  shapes.push({
+    type: 'triangle',
+    x: cx - S * 0.13,
+    y: groundY - S * 0.82,
+    w: S * 0.26,
+    h: S * 0.24,
+    rotation: 0
+  });
+
+  // 6. Звезда на вершине (крупная, перевёрнутый треугольник)
+  shapes.push({
+    type: 'triangle',
+    x: cx - S * 0.08,
+    y: groundY - S * 0.94,
+    w: S * 0.16,
+    h: S * 0.14,
+    rotation: Math.PI
+  });
+
+  // 7. Большой круг справа внизу (главный акцент, как в референсе)
+  shapes.push({
+    type: 'circle',
+    x: cx + S * 0.02,
+    y: groundY - S * 0.26,
+    w: S * 0.36,
+    h: S * 0.36,
+    rotation: 0
+  });
+
+  // 8. Левый подарок (крупный скруглённый блок)
+  shapes.push({
+    type: 'roundRect',
+    x: cx - S * 0.40,
+    y: groundY - S * 0.26,
+    w: S * 0.20,
+    h: S * 0.24,
+    rotation: 0
+  });
+  // Белые ленты-срезы на левом подарке
+  shapes.push({
+    type: 'rect',
+    x: cx - S * 0.32,
+    y: groundY - S * 0.26,
+    w: S * 0.04,
+    h: S * 0.24,
+    rotation: 0
+  });
+  shapes.push({
+    type: 'rect',
+    x: cx - S * 0.40,
+    y: groundY - S * 0.16,
+    w: S * 0.20,
+    h: S * 0.04,
+    rotation: 0
+  });
+
+  // 9. Правый подарок
+  shapes.push({
+    type: 'roundRect',
+    x: cx + S * 0.26,
+    y: groundY - S * 0.18,
+    w: S * 0.16,
+    h: S * 0.18,
+    rotation: 0
+  });
+  shapes.push({
+    type: 'rect',
+    x: cx + S * 0.32,
+    y: groundY - S * 0.18,
+    w: S * 0.03,
+    h: S * 0.18,
+    rotation: 0
+  });
+  shapes.push({
+    type: 'rect',
+    x: cx + S * 0.26,
+    y: groundY - S * 0.11,
+    w: S * 0.16,
+    h: S * 0.03,
+    rotation: 0
+  });
+
+  // 10. Крупные шары-вырезы на ёлке
+  shapes.push({
+    type: 'circle',
+    x: cx - S * 0.09,
+    y: groundY - S * 0.52,
+    w: S * 0.10,
+    h: S * 0.10,
+    rotation: 0
+  });
+  shapes.push({
+    type: 'circle',
+    x: cx - S * 0.17,
+    y: groundY - S * 0.20,
+    w: S * 0.08,
+    h: S * 0.08,
+    rotation: 0
+  });
+
+  // 11. Луна / большой шар в небе
+  shapes.push({
+    type: 'circle',
+    x: cx + S * 0.26,
+    y: groundY - S * 0.82,
+    w: S * 0.15,
+    h: S * 0.15,
+    rotation: 0
+  });
+
+  // 12. Крупные звёзды в небе
+  shapes.push({
+    type: 'triangle',
+    x: cx - S * 0.33,
+    y: groundY - S * 0.74,
+    w: S * 0.10,
+    h: S * 0.09,
+    rotation: Math.PI
+  });
+  shapes.push({
+    type: 'triangle',
+    x: cx - S * 0.13,
+    y: groundY - S * 0.88,
+    w: S * 0.07,
+    h: S * 0.06,
+    rotation: Math.PI
+  });
+
+  // 13. Пара крупных снежинок-кругов
+  shapes.push({
+    type: 'circle',
+    x: cx - S * 0.36,
+    y: groundY - S * 0.52,
+    w: S * 0.045,
+    h: S * 0.045,
+    rotation: 0
+  });
+  shapes.push({
+    type: 'circle',
+    x: cx + S * 0.13,
+    y: groundY - S * 0.88,
+    w: S * 0.05,
+    h: S * 0.05,
+    rotation: 0
+  });
+
+  selectedIndex = shapes.length - 1;
+}
+
+// Запускаем создание сцены после первого resize
+window.addEventListener('load', () => {
+  resize();
+  if (shapes.length === 0) createNewYearScene();
+  render();
+});
+
+// На случай если load уже прошёл
+setTimeout(() => {
+  if (shapes.length === 0) {
+    createNewYearScene();
+    render();
+  }
+}, 100);
+
+// ——— Кнопка «Назад» ———
+function goBack() {
+  if (window.self !== window.top) {
+    try {
+      window.parent.postMessage({ action: 'editorBack' }, '*');
+    } catch (e) {
+      try { window.parent.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) {}
+    }
+  } else {
+    window.location.href = 'index.html';
+  }
+}
+document.getElementById('back').addEventListener('click', goBack);
+
+// ——— Обновление доступности инструментов ———
+function updateToolsState() {
+  const tools = document.querySelectorAll('.tool');
+  tools.forEach(btn => {
+    btn.disabled = currentMode === 'edit';
+  });
+}
+
+// ——— Режимы ———
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentMode = btn.dataset.mode;
+
+    if (currentMode === 'draw') {
+      selectedIndex = shapes.length > 0 ? shapes.length - 1 : -1;
+      hint.textContent = 'Режим Рисование · Рисуй фигуры · Редактируется только последняя';
+    } else {
+      selectedIndex = shapes.length > 0 ? shapes.length - 1 : -1;
+      hint.textContent = 'Режим Редактирование · Кликай по фигурам · Рисовать нельзя';
+    }
+    updateToolsState();
+    render();
+  });
+});
+
+// ——— Инструменты ———
+document.querySelectorAll('.tool').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (currentMode !== 'draw' || btn.disabled) return;
+    document.querySelectorAll('.tool').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentTool = btn.dataset.tool;
+  });
+});
+
+updateToolsState();
+
+// ——— Вспомогательные ———
+function getBounds(s) {
+  if (s.type === 'pen') {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    s.points.forEach(p => {
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    });
+    return { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+  }
+  return {
+    x: Math.min(s.x, s.x + s.w),
+    y: Math.min(s.y, s.y + s.h),
+    w: Math.max(1, Math.abs(s.w)),
+    h: Math.max(1, Math.abs(s.h))
+  };
+}
+
+function getCenter(s) {
+  const b = getBounds(s);
+  return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+}
+
+function hitTestShape(s, x, y) {
+  const b = getBounds(s);
+  const pad = 14;
+  return x >= b.x - pad && x <= b.x + b.w + pad &&
+         y >= b.y - pad && y <= b.y + b.h + pad;
+}
+
+// ——— Отрисовка фигуры ———
+function drawShape(s, isPreview = false) {
+  ctx.save();
+
+  if (s.rotation) {
+    const c = getCenter(s);
+    ctx.translate(c.x, c.y);
+    ctx.rotate(s.rotation);
+    ctx.translate(-c.x, -c.y);
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#ffffff';
+  ctx.beginPath();
+
+  if (s.type === 'rect') {
+    ctx.rect(s.x, s.y, s.w, s.h);
+    ctx.fill();
+  }
+  else if (s.type === 'roundRect') {
+    const r = Math.min(Math.abs(s.w), Math.abs(s.h)) * 0.15;
+    ctx.roundRect(s.x, s.y, s.w, s.h, r);
+    ctx.fill();
+  }
+  else if (s.type === 'circle') {
+    const cx = s.x + s.w / 2;
+    const cy = s.y + s.h / 2;
+    ctx.ellipse(cx, cy, Math.abs(s.w / 2), Math.abs(s.h / 2), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  else if (s.type === 'triangle') {
+    ctx.moveTo(s.x + s.w / 2, s.y);
+    ctx.lineTo(s.x + s.w, s.y + s.h);
+    ctx.lineTo(s.x, s.y + s.h);
+    ctx.closePath();
+    ctx.fill();
+  }
+  else if (s.type === 'roundTriangle') {
+    const p1 = { x: s.x + s.w / 2, y: s.y };
+    const p2 = { x: s.x + s.w, y: s.y + s.h };
+    const p3 = { x: s.x, y: s.y + s.h };
+    const r = Math.min(Math.abs(s.w), Math.abs(s.h)) * 0.15;
+
+    ctx.moveTo((p1.x + p3.x) / 2, (p1.y + p3.y) / 2);
+    ctx.arcTo(p1.x, p1.y, p2.x, p2.y, r);
+    ctx.arcTo(p2.x, p2.y, p3.x, p3.y, r);
+    ctx.arcTo(p3.x, p3.y, p1.x, p1.y, r);
+    ctx.closePath();
+    ctx.fill();
+  }
+  else if (s.type === 'pen' && s.points.length > 0) {
+    ctx.moveTo(s.points[0].x, s.points[0].y);
+    for (let i = 1; i < s.points.length; i++) {
+      ctx.lineTo(s.points[i].x, s.points[i].y);
+    }
+    if (isPreview) {
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    } else {
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+// ——— Крупные ручки ———
+function drawHandles(s) {
+  if (!s) return;
+
+  const b = getBounds(s);
+  const c = getCenter(s);
+  const hs = 24;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+
+  ctx.strokeStyle = 'rgba(0, 150, 255, 0.8)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([6, 5]);
+  ctx.strokeRect(b.x, b.y, b.w, b.h);
+  ctx.setLineDash([]);
+
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, hs / 2, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 150, 255, 0.35)';
+  ctx.fill();
+  ctx.strokeStyle = '#0096ff';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.rect(b.x + b.w - hs / 2, b.y + b.h - hs / 2, hs, hs);
+  ctx.fillStyle = '#0096ff';
+  ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const rotX = b.x + b.w / 2;
+  const rotY = b.y - 30;
+
+  ctx.beginPath();
+  ctx.moveTo(rotX, b.y);
+  ctx.lineTo(rotX, rotY);
+  ctx.strokeStyle = 'rgba(255, 149, 0, 0.8)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(rotX, rotY, hs / 2, 0, Math.PI * 2);
+  ctx.fillStyle = '#ff9500';
+  ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function hitTestHandle(s, x, y) {
+  if (!s) return null;
+  const b = getBounds(s);
+  const c = getCenter(s);
+  const hs = 30;
+
+  const rotX = b.x + b.w / 2;
+  const rotY = b.y - 30;
+  if (Math.hypot(x - rotX, y - rotY) < hs) return 'rotate';
+
+  if (x > b.x + b.w - hs && x < b.x + b.w + hs &&
+      y > b.y + b.h - hs && y < b.y + b.h + hs) return 'scale';
+
+  if (Math.hypot(x - c.x, y - c.y) < hs) return 'move';
+
+  return null;
+}
+
+// ——— Перерисовка ———
+function render(previewShape = null) {
+  const w = canvas.width / dpr;
+  const h = canvas.height / dpr;
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.globalCompositeOperation = 'difference';
+  shapes.forEach(s => drawShape(s, false));
+  if (previewShape) drawShape(previewShape, true);
+
+  if (!isDrawing && !previewShape && selectedIndex >= 0 && selectedIndex < shapes.length) {
+    if (currentMode === 'draw' && selectedIndex !== shapes.length - 1) {
+      // в режиме рисования только последняя
+    } else {
+      drawHandles(shapes[selectedIndex]);
+    }
+  }
+}
+
+function getPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return {
+    x: clientX - rect.left,
+    y: clientY - rect.top
+  };
+}
+
+function cloneShape(s) {
+  if (s.type === 'pen') {
+    return {
+      type: 'pen',
+      points: s.points.map(p => ({ x: p.x, y: p.y })),
+      rotation: s.rotation || 0
+    };
+  }
+  return {
+    type: s.type,
+    x: s.x, y: s.y, w: s.w, h: s.h,
+    rotation: s.rotation || 0
+  };
+}
+
+// ——— Стабильное свободное масштабирование ———
+function applyTransform(s, type, currentPos) {
+  const orig = originalShape;
+
+  if (type === 'move') {
+    const dx = currentPos.x - editStart.x;
+    const dy = currentPos.y - editStart.y;
+
+    if (s.type === 'pen') {
+      s.points = orig.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+    } else {
+      s.x = orig.x + dx;
+      s.y = orig.y + dy;
+    }
+  }
+  else if (type === 'scale') {
+    const origin = scaleOrigin;
+    const newW = currentPos.x - origin.x;
+    const newH = currentPos.y - origin.y;
+
+    const minSize = 8;
+    const finalW = Math.max(minSize, Math.abs(newW)) * Math.sign(newW || 1);
+    const finalH = Math.max(minSize, Math.abs(newH)) * Math.sign(newH || 1);
+
+    if (s.type === 'pen') {
+      const ob = getBounds(orig);
+      const scaleX = finalW / ob.w;
+      const scaleY = finalH / ob.h;
+
+      s.points = orig.points.map(p => ({
+        x: origin.x + (p.x - ob.x) * scaleX,
+        y: origin.y + (p.y - ob.y) * scaleY
+      }));
+    } else {
+      s.x = origin.x;
+      s.y = origin.y;
+      s.w = finalW;
+      s.h = finalH;
+    }
+  }
+  else if (type === 'rotate') {
+    const c = getCenter(orig);
+    const angle1 = Math.atan2(editStart.y - c.y, editStart.x - c.x);
+    const angle2 = Math.atan2(currentPos.y - c.y, currentPos.x - c.x);
+    s.rotation = (orig.rotation || 0) + (angle2 - angle1);
+  }
+}
+
+// ——— События ———
+function startDraw(e) {
+  e.preventDefault();
+  const pos = getPos(e);
+
+  if (currentMode === 'edit') {
+    if (selectedIndex >= 0) {
+      const handle = hitTestHandle(shapes[selectedIndex], pos.x, pos.y);
+      if (handle) {
+        activeHandle = handle;
+        editStart = pos;
+        originalShape = cloneShape(shapes[selectedIndex]);
+
+        if (handle === 'scale') {
+          const b = getBounds(originalShape);
+          scaleOrigin = { x: b.x, y: b.y };
+        }
+        return;
+      }
+    }
+
+    let found = -1;
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      if (hitTestShape(shapes[i], pos.x, pos.y)) {
+        found = i;
+        break;
+      }
+    }
+    selectedIndex = found;
+    render();
+    return;
+  }
+
+  // Режим рисования
+  if (shapes.length > 0) {
+    const last = shapes.length - 1;
+    const handle = hitTestHandle(shapes[last], pos.x, pos.y);
+    if (handle) {
+      selectedIndex = last;
+      activeHandle = handle;
+      editStart = pos;
+      originalShape = cloneShape(shapes[last]);
+
+      if (handle === 'scale') {
+        const b = getBounds(originalShape);
+        scaleOrigin = { x: b.x, y: b.y };
+      }
+      return;
+    }
+  }
+
+  selectedIndex = -1;
+  startX = pos.x;
+  startY = pos.y;
+  isDrawing = true;
+  activeHandle = null;
+
+  if (currentTool === 'pen') {
+    currentPoints = [{ x: startX, y: startY }];
+  }
+  render();
+}
+
+function moveDraw(e) {
+  e.preventDefault();
+  const pos = getPos(e);
+
+  if (activeHandle && selectedIndex >= 0) {
+    applyTransform(shapes[selectedIndex], activeHandle, pos);
+    render();
+    return;
+  }
+
+  if (!isDrawing || currentMode !== 'draw') return;
+
+  if (currentTool === 'pen') {
+    currentPoints.push({ x: pos.x, y: pos.y });
+    render({ type: 'pen', points: currentPoints });
+    return;
+  }
+
+  let w = pos.x - startX;
+  let h = pos.y - startY;
+
+  if (e.shiftKey) {
+    const size = Math.max(Math.abs(w), Math.abs(h));
+    w = size * Math.sign(w || 1);
+    h = size * Math.sign(h || 1);
+  }
+
+  render({ type: currentTool, x: startX, y: startY, w, h });
+}
+
+function endDraw(e) {
+  if (activeHandle) {
+    activeHandle = null;
+    originalShape = null;
+    scaleOrigin = null;
+    render();
+    return;
+  }
+
+  if (!isDrawing || currentMode !== 'draw') return;
+  isDrawing = false;
+
+  if (currentTool === 'pen') {
+    if (currentPoints.length > 2) {
+      shapes.push({ type: 'pen', points: [...currentPoints], rotation: 0 });
+      selectedIndex = shapes.length - 1;
+    }
+    currentPoints = [];
+    render();
+    return;
+  }
+
+  const pos = getPos(e.changedTouches ? e.changedTouches[0] : e);
+  let w = pos.x - startX;
+  let h = pos.y - startY;
+
+  if (e.shiftKey) {
+    const size = Math.max(Math.abs(w), Math.abs(h));
+    w = size * Math.sign(w || 1);
+    h = size * Math.sign(h || 1);
+  }
+
+  if (Math.abs(w) > 5 && Math.abs(h) > 5) {
+    shapes.push({ type: currentTool, x: startX, y: startY, w, h, rotation: 0 });
+    selectedIndex = shapes.length - 1;
+  }
+  render();
+}
+
+// Мышь
+canvas.addEventListener('mousedown', startDraw);
+canvas.addEventListener('mousemove', moveDraw);
+canvas.addEventListener('mouseup', endDraw);
+canvas.addEventListener('mouseleave', endDraw);
+
+// Тач
+canvas.addEventListener('touchstart', startDraw, { passive: false });
+canvas.addEventListener('touchmove', moveDraw, { passive: false });
+canvas.addEventListener('touchend', endDraw);
+canvas.addEventListener('touchcancel', endDraw);
+
+// ——— Управление ———
+function undo() {
+  if (shapes.length === 0) return;
+  shapes.pop();
+  selectedIndex = shapes.length > 0 ? shapes.length - 1 : -1;
+  render();
+}
+
+document.getElementById('undo').addEventListener('click', undo);
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    undo();
+  }
+});
+
+document.getElementById('clear').addEventListener('click', () => {
+  shapes = [];
+  selectedIndex = -1;
+  render();
+});
+
+document.getElementById('save').addEventListener('click', () => {
+  const prev = selectedIndex;
+  selectedIndex = -1;
+  render();
+  const link = document.createElement('a');
+  link.download = 'difference-art.png';
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+  selectedIndex = prev;
+  render();
+});
+</script>
+</body>
+</html>
