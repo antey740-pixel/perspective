@@ -183,7 +183,7 @@ const hint = document.getElementById('hint');
 
 let shapes = [];
 let currentTool = 'pen';
-let currentMode = 'edit'; // По умолчанию — редактирование
+let currentMode = 'edit';
 let isDrawing = false;
 let startX = 0, startY = 0;
 let currentPoints = [];
@@ -208,6 +208,54 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
+// ——— Сглаживание замкнутого контура (Chaikin, 3 итерации) ———
+function smoothClosedPolygon(points, iterations = 3) {
+  if (points.length < 3) return points;
+  let pts = points;
+  for (let iter = 0; iter < iterations; iter++) {
+    const next = [];
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[i];
+      const p1 = pts[(i + 1) % n];
+      next.push({
+        x: p0.x * 0.75 + p1.x * 0.25,
+        y: p0.y * 0.75 + p1.y * 0.25
+      });
+      next.push({
+        x: p0.x * 0.25 + p1.x * 0.75,
+        y: p0.y * 0.25 + p1.y * 0.75
+      });
+    }
+    pts = next;
+  }
+  return pts;
+}
+
+// ——— Гладкая открытая линия для превью ———
+function traceSmoothOpenPath(ctx, pts) {
+  if (pts.length === 0) return;
+  if (pts.length === 1) {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[0].x + 0.1, pts[0].y);
+    return;
+  }
+  if (pts.length === 2) {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[1].x, pts[1].y);
+    return;
+  }
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const xc = (pts[i].x + pts[i + 1].x) / 2;
+    const yc = (pts[i].y + pts[i + 1].y) / 2;
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc);
+  }
+  const last = pts[pts.length - 1];
+  const prev = pts[pts.length - 2];
+  ctx.quadraticCurveTo(prev.x, prev.y, last.x, last.y);
+}
+
 // ——— Стартовая композиция точно по референсу ———
 function createNewYearScene() {
   const w = wrap.clientWidth || 400;
@@ -217,23 +265,19 @@ function createNewYearScene() {
   const cx = w / 2;
   const cy = h / 2;
 
-  // Перевод координат референса (u,v в [0..1]) в пиксели канваса
   const u2x = u => cx + (u - 0.50) * 1.30 * S;
   const v2y = v => cy + (v - 0.50) * 1.00 * S;
   const pt = (u, v) => ({ x: u2x(u), y: v2y(v) });
 
-  // 1. Силуэт вазы (единый pen-полигон, чтобы не было белых швов)
+  // 1. Силуэт вазы
   const vasePts = [];
-  // Верхний левый угол
   vasePts.push(pt(0.385, 0.195));
-  // Левая вогнутая шейка сверху вниз
   for (let i = 1; i <= 10; i++) {
     const t = i / 10;
     const v = 0.195 + 0.240 * t;
     const u = 0.422 - 0.037 * Math.pow(1 - t, 2.0);
     vasePts.push(pt(u, v));
   }
-  // Переход от шейки к нижнему шару слева
   for (let i = 1; i <= 8; i++) {
     const t = i / 8;
     const v = 0.435 + (0.5338 - 0.435) * t;
@@ -241,11 +285,10 @@ function createNewYearScene() {
     const u = 0.422 - (0.422 - 0.3942) * s;
     vasePts.push(pt(u, v));
   }
-  // Нижняя круглая часть (дуга окружности по часовой стрелке в экранных координатах)
   const bulbCenter = pt(0.472, 0.673);
   const R_bulb = 0.172 * S;
-  const aStart = -Math.PI * 0.70; // верх-лево (~234°)
-  const aEnd = -Math.PI * 2 - Math.PI * 0.30; // верх-право (~ -54°)
+  const aStart = -Math.PI * 0.70;
+  const aEnd = -Math.PI * 2 - Math.PI * 0.30;
   for (let i = 1; i <= 24; i++) {
     const t = i / 24;
     const a = aStart + (aEnd - aStart) * t;
@@ -254,7 +297,6 @@ function createNewYearScene() {
       y: bulbCenter.y + R_bulb * Math.sin(a)
     });
   }
-  // Переход от шара к правой шейке
   for (let i = 1; i <= 8; i++) {
     const t = i / 8;
     const v = 0.5338 - (0.5338 - 0.435) * t;
@@ -262,7 +304,6 @@ function createNewYearScene() {
     const u = 0.5498 - (0.5498 - 0.532) * s;
     vasePts.push(pt(u, v));
   }
-  // Правая вогнутая шейка снизу вверх
   for (let i = 1; i <= 10; i++) {
     const t = i / 10;
     const v = 0.435 - 0.240 * t;
@@ -276,7 +317,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 2. Левый скруглённый блок (кружка)
+  // 2. Левый скруглённый блок
   const blockX = u2x(0.272);
   const blockY = v2y(0.438);
   const blockW = u2x(0.410) - blockX;
@@ -290,7 +331,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 3. Ручка кружки (белая дуга, вырезанная внутри силуэта вазы)
+  // 3. Ручка кружки
   const xAttach = u2x(0.410);
   const yMid = v2y(0.575);
   const rxOut = 0.0754 * S;
@@ -299,7 +340,6 @@ function createNewYearScene() {
   const ryIn = 0.050 * S;
 
   const handlePts = [];
-  // Внешняя дуга сверху вниз
   const hSteps = 16;
   for (let i = 0; i <= hSteps; i++) {
     const t = i / hSteps;
@@ -309,7 +349,6 @@ function createNewYearScene() {
       y: yMid + ryOut * Math.sin(a)
     });
   }
-  // Внутренняя дуга снизу вверх
   for (let i = 0; i <= hSteps; i++) {
     const t = i / hSteps;
     const a = Math.PI / 2 - Math.PI * t;
@@ -352,7 +391,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  selectedIndex = -1; // Чистый старт без рамок выделения
+  selectedIndex = -1;
 }
 
 window.addEventListener('load', () => {
@@ -499,14 +538,17 @@ function drawShape(s, isPreview = false) {
     ctx.fill();
   }
   else if (s.type === 'pen' && s.points.length > 0) {
-    ctx.moveTo(s.points[0].x, s.points[0].y);
-    for (let i = 1; i < s.points.length; i++) {
-      ctx.lineTo(s.points[i].x, s.points[i].y);
-    }
     if (isPreview) {
+      traceSmoothOpenPath(ctx, s.points);
       ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       ctx.stroke();
     } else {
+      ctx.moveTo(s.points[0].x, s.points[0].y);
+      for (let i = 1; i < s.points.length; i++) {
+        ctx.lineTo(s.points[i].x, s.points[i].y);
+      }
       ctx.closePath();
       ctx.fill();
     }
@@ -753,8 +795,11 @@ function moveDraw(e) {
   if (!isDrawing || currentMode !== 'draw') return;
 
   if (currentTool === 'pen') {
-    currentPoints.push({ x: pos.x, y: pos.y });
-    render({ type: 'pen', points: currentPoints });
+    const lastPt = currentPoints[currentPoints.length - 1];
+    if (!lastPt || Math.hypot(pos.x - lastPt.x, pos.y - lastPt.y) >= 3) {
+      currentPoints.push({ x: pos.x, y: pos.y });
+      render({ type: 'pen', points: currentPoints });
+    }
     return;
   }
 
@@ -784,7 +829,8 @@ function endDraw(e) {
 
   if (currentTool === 'pen') {
     if (currentPoints.length > 2) {
-      shapes.push({ type: 'pen', points: [...currentPoints], rotation: 0 });
+      const smoothed = smoothClosedPolygon(currentPoints, 3);
+      shapes.push({ type: 'pen', points: smoothed, rotation: 0 });
       selectedIndex = shapes.length - 1;
     }
     currentPoints = [];
