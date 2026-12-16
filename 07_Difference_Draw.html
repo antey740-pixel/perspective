@@ -27,11 +27,12 @@
     flex-direction: column;
   }
 
+  /* ===== Компактный тулбар ===== */
   .toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px;
+    gap: 5px;
+    padding: 6px;
     background: #1c1c1c;
     justify-content: center;
     align-items: center;
@@ -40,15 +41,16 @@
   }
 
   button {
-    padding: 14px 16px;
-    border: 2px solid #555;
+    padding: 8px 11px;
+    border: 1.5px solid #555;
     background: #2a2a2a;
     color: #eee;
-    border-radius: 12px;
-    font-size: 18px;
+    border-radius: 9px;
+    font-size: 14px;
+    line-height: 1.1;
     cursor: pointer;
-    min-height: 52px;
-    min-width: 52px;
+    min-height: 38px;
+    min-width: 38px;
     white-space: nowrap;
   }
 
@@ -87,10 +89,10 @@
   }
 
   .divider {
-    width: 2px;
-    height: 36px;
+    width: 1.5px;
+    height: 22px;
     background: #555;
-    margin: 0 4px;
+    margin: 0 1px;
   }
 
   .canvas-wrap {
@@ -108,13 +110,36 @@
   }
 
   .hint {
-    font-size: 15px;
+    font-size: 13px;
     text-align: center;
-    padding: 10px 12px;
+    padding: 6px 8px;
     background: #1c1c1c;
     color: #ccc;
     flex-shrink: 0;
-    line-height: 1.4;
+    line-height: 1.35;
+  }
+
+  /* ===== Особенно компактно на телефонах ===== */
+  @media (max-width: 640px) {
+    .toolbar {
+      gap: 3px;
+      padding: 4px;
+    }
+    button {
+      padding: 6px 8px;
+      font-size: 12px;
+      min-height: 34px;
+      min-width: 34px;
+      border-radius: 7px;
+    }
+    .divider {
+      height: 18px;
+      margin: 0 1px;
+    }
+    .hint {
+      font-size: 11px;
+      padding: 4px 6px;
+    }
   }
 </style>
 </head>
@@ -194,7 +219,7 @@ function createNewYearScene() {
   const cx = w / 2;
   const groundY = h * 0.54 + S * 0.34;
 
-  // 1. Горизонтальная полоса земли (как в референсе)
+  // 1. Горизонтальная полоса земли
   shapes.push({
     type: 'rect',
     x: cx - S * 0.43,
@@ -214,7 +239,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 3. Нижний ярус ёлки (крупный)
+  // 3. Нижний ярус ёлки
   shapes.push({
     type: 'triangle',
     x: cx - S * 0.27,
@@ -224,7 +249,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 4. Средний ярус (перекрывает нижний → белый графичный срез)
+  // 4. Средний ярус
   shapes.push({
     type: 'triangle',
     x: cx - S * 0.20,
@@ -244,7 +269,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 6. Звезда на вершине (крупная, перевёрнутый треугольник)
+  // 6. Звезда на вершине
   shapes.push({
     type: 'triangle',
     x: cx - S * 0.08,
@@ -254,7 +279,7 @@ function createNewYearScene() {
     rotation: Math.PI
   });
 
-  // 7. Большой круг справа внизу (главный акцент, как в референсе)
+  // 7. Большой круг справа внизу
   shapes.push({
     type: 'circle',
     x: cx + S * 0.02,
@@ -264,7 +289,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 8. Левый подарок (крупный скруглённый блок)
+  // 8. Левый подарок
   shapes.push({
     type: 'roundRect',
     x: cx - S * 0.40,
@@ -273,7 +298,6 @@ function createNewYearScene() {
     h: S * 0.24,
     rotation: 0
   });
-  // Белые ленты-срезы на левом подарке
   shapes.push({
     type: 'rect',
     x: cx - S * 0.32,
@@ -317,7 +341,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 10. Крупные шары-вырезы на ёлке
+  // 10. Шары-вырезы на ёлке
   shapes.push({
     type: 'circle',
     x: cx - S * 0.09,
@@ -335,7 +359,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 11. Луна / большой шар в небе
+  // 11. Луна / шар в небе
   shapes.push({
     type: 'circle',
     x: cx + S * 0.26,
@@ -345,7 +369,7 @@ function createNewYearScene() {
     rotation: 0
   });
 
-  // 12. Крупные звёзды в небе
+  // 12. Крупные звёзды
   shapes.push({
     type: 'triangle',
     x: cx - S * 0.33,
@@ -363,7 +387,7 @@ function createNewYearScene() {
     rotation: Math.PI
   });
 
-  // 13. Пара крупных снежинок-кругов
+  // 13. Снежинки-круги
   shapes.push({
     type: 'circle',
     x: cx - S * 0.36,
@@ -384,14 +408,12 @@ function createNewYearScene() {
   selectedIndex = shapes.length - 1;
 }
 
-// Запускаем создание сцены после первого resize
 window.addEventListener('load', () => {
   resize();
   if (shapes.length === 0) createNewYearScene();
   render();
 });
 
-// На случай если load уже прошёл
 setTimeout(() => {
   if (shapes.length === 0) {
     createNewYearScene();
@@ -413,7 +435,6 @@ function goBack() {
 }
 document.getElementById('back').addEventListener('click', goBack);
 
-// ——— Обновление доступности инструментов ———
 function updateToolsState() {
   const tools = document.querySelectorAll('.tool');
   tools.forEach(btn => {
@@ -421,7 +442,6 @@ function updateToolsState() {
   });
 }
 
-// ——— Режимы ———
 document.querySelectorAll('.mode-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
@@ -440,7 +460,6 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
   });
 });
 
-// ——— Инструменты ———
 document.querySelectorAll('.tool').forEach(btn => {
   btn.addEventListener('click', () => {
     if (currentMode !== 'draw' || btn.disabled) return;
@@ -452,7 +471,6 @@ document.querySelectorAll('.tool').forEach(btn => {
 
 updateToolsState();
 
-// ——— Вспомогательные ———
 function getBounds(s) {
   if (s.type === 'pen') {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -484,7 +502,6 @@ function hitTestShape(s, x, y) {
          y >= b.y - pad && y <= b.y + b.h + pad;
 }
 
-// ——— Отрисовка фигуры ———
 function drawShape(s, isPreview = false) {
   ctx.save();
 
@@ -551,7 +568,6 @@ function drawShape(s, isPreview = false) {
   ctx.restore();
 }
 
-// ——— Крупные ручки ———
 function drawHandles(s) {
   if (!s) return;
 
@@ -623,7 +639,6 @@ function hitTestHandle(s, x, y) {
   return null;
 }
 
-// ——— Перерисовка ———
 function render(previewShape = null) {
   const w = canvas.width / dpr;
   const h = canvas.height / dpr;
@@ -670,7 +685,6 @@ function cloneShape(s) {
   };
 }
 
-// ——— Стабильное свободное масштабирование ———
 function applyTransform(s, type, currentPos) {
   const orig = originalShape;
 
@@ -718,7 +732,6 @@ function applyTransform(s, type, currentPos) {
   }
 }
 
-// ——— События ———
 function startDraw(e) {
   e.preventDefault();
   const pos = getPos(e);
@@ -751,7 +764,6 @@ function startDraw(e) {
     return;
   }
 
-  // Режим рисования
   if (shapes.length > 0) {
     const last = shapes.length - 1;
     const handle = hitTestHandle(shapes[last], pos.x, pos.y);
@@ -850,19 +862,16 @@ function endDraw(e) {
   render();
 }
 
-// Мышь
 canvas.addEventListener('mousedown', startDraw);
 canvas.addEventListener('mousemove', moveDraw);
 canvas.addEventListener('mouseup', endDraw);
 canvas.addEventListener('mouseleave', endDraw);
 
-// Тач
 canvas.addEventListener('touchstart', startDraw, { passive: false });
 canvas.addEventListener('touchmove', moveDraw, { passive: false });
 canvas.addEventListener('touchend', endDraw);
 canvas.addEventListener('touchcancel', endDraw);
 
-// ——— Управление ———
 function undo() {
   if (shapes.length === 0) return;
   shapes.pop();
