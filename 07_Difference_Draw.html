@@ -27,7 +27,6 @@
     flex-direction: column;
   }
 
-  /* ===== Компактный тулбар ===== */
   .toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -119,7 +118,6 @@
     line-height: 1.35;
   }
 
-  /* ===== Особенно компактно на телефонах ===== */
   @media (max-width: 640px) {
     .toolbar {
       gap: 3px;
@@ -150,23 +148,23 @@
 
   <div class="divider"></div>
 
-  <button class="mode-btn active" data-mode="draw">Рисование</button>
-  <button class="mode-btn" data-mode="edit">Редактирование</button>
+  <button class="mode-btn" data-mode="draw">Рисование</button>
+  <button class="mode-btn active" data-mode="edit">Редактирование</button>
 
   <div class="divider"></div>
 
-  <button class="tool active" data-tool="pen">✎ Перо</button>
-  <button class="tool" data-tool="rect">▭</button>
-  <button class="tool" data-tool="roundRect">▢</button>
-  <button class="tool" data-tool="circle">◯</button>
-  <button class="tool" data-tool="triangle">△</button>
-  <button class="tool" data-tool="roundTriangle">▽</button>
+  <button class="tool" data-tool="pen" title="Перо" aria-label="Перо">✎</button>
+  <button class="tool" data-tool="rect" title="Прямоугольник">▭</button>
+  <button class="tool" data-tool="roundRect" title="Скруглённый прямоугольник">▢</button>
+  <button class="tool" data-tool="circle" title="Круг">◯</button>
+  <button class="tool" data-tool="triangle" title="Треугольник">△</button>
+  <button class="tool" data-tool="roundTriangle" title="Скруглённый треугольник">▽</button>
 
   <div class="divider"></div>
 
-  <button id="undo">↩ Отмена</button>
-  <button id="clear">✕ Очистить</button>
-  <button id="save">💾 Сохранить</button>
+  <button id="undo" title="Отмена" aria-label="Отмена">↩</button>
+  <button id="clear" title="Очистить" aria-label="Очистить">✕</button>
+  <button id="save" title="Сохранить" aria-label="Сохранить">💾</button>
 </div>
 
 <div class="canvas-wrap">
@@ -174,7 +172,7 @@
 </div>
 
 <div class="hint" id="hint">
-  Режим Рисование · Рисуй фигуры · Редактируется только последняя
+  Режим Редактирование · Кликай по фигурам · Рисовать нельзя
 </div>
 
 <script>
@@ -185,7 +183,7 @@ const hint = document.getElementById('hint');
 
 let shapes = [];
 let currentTool = 'pen';
-let currentMode = 'draw';
+let currentMode = 'edit'; // По умолчанию — редактирование
 let isDrawing = false;
 let startX = 0, startY = 0;
 let currentPoints = [];
@@ -210,202 +208,151 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-// ——— Крупная графичная новогодняя сцена в стиле Difference ———
+// ——— Стартовая композиция точно по референсу ———
 function createNewYearScene() {
   const w = wrap.clientWidth || 400;
   const h = wrap.clientHeight || 600;
 
-  const S = Math.min(w * 0.94, h * 0.78);
+  const S = Math.min(w * 0.92, h * 0.88);
   const cx = w / 2;
-  const groundY = h * 0.54 + S * 0.34;
+  const cy = h / 2;
 
-  // 1. Горизонтальная полоса земли
+  // Перевод координат референса (u,v в [0..1]) в пиксели канваса
+  const u2x = u => cx + (u - 0.50) * 1.30 * S;
+  const v2y = v => cy + (v - 0.50) * 1.00 * S;
+  const pt = (u, v) => ({ x: u2x(u), y: v2y(v) });
+
+  // 1. Силуэт вазы (единый pen-полигон, чтобы не было белых швов)
+  const vasePts = [];
+  // Верхний левый угол
+  vasePts.push(pt(0.385, 0.195));
+  // Левая вогнутая шейка сверху вниз
+  for (let i = 1; i <= 10; i++) {
+    const t = i / 10;
+    const v = 0.195 + 0.240 * t;
+    const u = 0.422 - 0.037 * Math.pow(1 - t, 2.0);
+    vasePts.push(pt(u, v));
+  }
+  // Переход от шейки к нижнему шару слева
+  for (let i = 1; i <= 8; i++) {
+    const t = i / 8;
+    const v = 0.435 + (0.5338 - 0.435) * t;
+    const s = t * t * (3 - 2 * t);
+    const u = 0.422 - (0.422 - 0.3942) * s;
+    vasePts.push(pt(u, v));
+  }
+  // Нижняя круглая часть (дуга окружности по часовой стрелке в экранных координатах)
+  const bulbCenter = pt(0.472, 0.673);
+  const R_bulb = 0.172 * S;
+  const aStart = -Math.PI * 0.70; // верх-лево (~234°)
+  const aEnd = -Math.PI * 2 - Math.PI * 0.30; // верх-право (~ -54°)
+  for (let i = 1; i <= 24; i++) {
+    const t = i / 24;
+    const a = aStart + (aEnd - aStart) * t;
+    vasePts.push({
+      x: bulbCenter.x + R_bulb * Math.cos(a),
+      y: bulbCenter.y + R_bulb * Math.sin(a)
+    });
+  }
+  // Переход от шара к правой шейке
+  for (let i = 1; i <= 8; i++) {
+    const t = i / 8;
+    const v = 0.5338 - (0.5338 - 0.435) * t;
+    const s = t * t * (3 - 2 * t);
+    const u = 0.5498 - (0.5498 - 0.532) * s;
+    vasePts.push(pt(u, v));
+  }
+  // Правая вогнутая шейка снизу вверх
+  for (let i = 1; i <= 10; i++) {
+    const t = i / 10;
+    const v = 0.435 - 0.240 * t;
+    const u = 0.532 + 0.038 * Math.pow(t, 1.8);
+    vasePts.push(pt(u, v));
+  }
+
   shapes.push({
-    type: 'rect',
-    x: cx - S * 0.43,
-    y: groundY,
-    w: S * 0.86,
-    h: S * 0.055,
+    type: 'pen',
+    points: vasePts,
     rotation: 0
   });
 
-  // 2. Ствол ёлки
-  shapes.push({
-    type: 'rect',
-    x: cx - S * 0.045,
-    y: groundY - S * 0.10,
-    w: S * 0.09,
-    h: S * 0.10,
-    rotation: 0
-  });
-
-  // 3. Нижний ярус ёлки
-  shapes.push({
-    type: 'triangle',
-    x: cx - S * 0.27,
-    y: groundY - S * 0.40,
-    w: S * 0.54,
-    h: S * 0.34,
-    rotation: 0
-  });
-
-  // 4. Средний ярус
-  shapes.push({
-    type: 'triangle',
-    x: cx - S * 0.20,
-    y: groundY - S * 0.64,
-    w: S * 0.40,
-    h: S * 0.30,
-    rotation: 0
-  });
-
-  // 5. Верхний ярус
-  shapes.push({
-    type: 'triangle',
-    x: cx - S * 0.13,
-    y: groundY - S * 0.82,
-    w: S * 0.26,
-    h: S * 0.24,
-    rotation: 0
-  });
-
-  // 6. Звезда на вершине
-  shapes.push({
-    type: 'triangle',
-    x: cx - S * 0.08,
-    y: groundY - S * 0.94,
-    w: S * 0.16,
-    h: S * 0.14,
-    rotation: Math.PI
-  });
-
-  // 7. Большой круг справа внизу
-  shapes.push({
-    type: 'circle',
-    x: cx + S * 0.02,
-    y: groundY - S * 0.26,
-    w: S * 0.36,
-    h: S * 0.36,
-    rotation: 0
-  });
-
-  // 8. Левый подарок
+  // 2. Левый скруглённый блок (кружка)
+  const blockX = u2x(0.272);
+  const blockY = v2y(0.438);
+  const blockW = u2x(0.410) - blockX;
+  const blockH = v2y(0.690) - blockY;
   shapes.push({
     type: 'roundRect',
-    x: cx - S * 0.40,
-    y: groundY - S * 0.26,
-    w: S * 0.20,
-    h: S * 0.24,
+    x: blockX,
+    y: blockY,
+    w: blockW,
+    h: blockH,
     rotation: 0
   });
+
+  // 3. Ручка кружки (белая дуга, вырезанная внутри силуэта вазы)
+  const xAttach = u2x(0.410);
+  const yMid = v2y(0.575);
+  const rxOut = 0.0754 * S;
+  const ryOut = 0.100 * S;
+  const rxIn = 0.0455 * S;
+  const ryIn = 0.050 * S;
+
+  const handlePts = [];
+  // Внешняя дуга сверху вниз
+  const hSteps = 16;
+  for (let i = 0; i <= hSteps; i++) {
+    const t = i / hSteps;
+    const a = -Math.PI / 2 + Math.PI * t;
+    handlePts.push({
+      x: xAttach + rxOut * Math.cos(a),
+      y: yMid + ryOut * Math.sin(a)
+    });
+  }
+  // Внутренняя дуга снизу вверх
+  for (let i = 0; i <= hSteps; i++) {
+    const t = i / hSteps;
+    const a = Math.PI / 2 - Math.PI * t;
+    handlePts.push({
+      x: xAttach + rxIn * Math.cos(a),
+      y: yMid + ryIn * Math.sin(a)
+    });
+  }
+
+  shapes.push({
+    type: 'pen',
+    points: handlePts,
+    rotation: 0
+  });
+
+  // 4. Большой круг справа внизу
+  const bigCx = u2x(0.6075);
+  const bigCy = v2y(0.7465);
+  const bigR = 0.1765 * S;
+  shapes.push({
+    type: 'circle',
+    x: bigCx - bigR,
+    y: bigCy - bigR,
+    w: bigR * 2,
+    h: bigR * 2,
+    rotation: 0
+  });
+
+  // 5. Горизонтальная полоса земли
+  const barX = u2x(0.115);
+  const barY = v2y(0.852);
+  const barW = u2x(0.910) - barX;
+  const barH = v2y(0.900) - barY;
   shapes.push({
     type: 'rect',
-    x: cx - S * 0.32,
-    y: groundY - S * 0.26,
-    w: S * 0.04,
-    h: S * 0.24,
-    rotation: 0
-  });
-  shapes.push({
-    type: 'rect',
-    x: cx - S * 0.40,
-    y: groundY - S * 0.16,
-    w: S * 0.20,
-    h: S * 0.04,
+    x: barX,
+    y: barY,
+    w: barW,
+    h: barH,
     rotation: 0
   });
 
-  // 9. Правый подарок
-  shapes.push({
-    type: 'roundRect',
-    x: cx + S * 0.26,
-    y: groundY - S * 0.18,
-    w: S * 0.16,
-    h: S * 0.18,
-    rotation: 0
-  });
-  shapes.push({
-    type: 'rect',
-    x: cx + S * 0.32,
-    y: groundY - S * 0.18,
-    w: S * 0.03,
-    h: S * 0.18,
-    rotation: 0
-  });
-  shapes.push({
-    type: 'rect',
-    x: cx + S * 0.26,
-    y: groundY - S * 0.11,
-    w: S * 0.16,
-    h: S * 0.03,
-    rotation: 0
-  });
-
-  // 10. Шары-вырезы на ёлке
-  shapes.push({
-    type: 'circle',
-    x: cx - S * 0.09,
-    y: groundY - S * 0.52,
-    w: S * 0.10,
-    h: S * 0.10,
-    rotation: 0
-  });
-  shapes.push({
-    type: 'circle',
-    x: cx - S * 0.17,
-    y: groundY - S * 0.20,
-    w: S * 0.08,
-    h: S * 0.08,
-    rotation: 0
-  });
-
-  // 11. Луна / шар в небе
-  shapes.push({
-    type: 'circle',
-    x: cx + S * 0.26,
-    y: groundY - S * 0.82,
-    w: S * 0.15,
-    h: S * 0.15,
-    rotation: 0
-  });
-
-  // 12. Крупные звёзды
-  shapes.push({
-    type: 'triangle',
-    x: cx - S * 0.33,
-    y: groundY - S * 0.74,
-    w: S * 0.10,
-    h: S * 0.09,
-    rotation: Math.PI
-  });
-  shapes.push({
-    type: 'triangle',
-    x: cx - S * 0.13,
-    y: groundY - S * 0.88,
-    w: S * 0.07,
-    h: S * 0.06,
-    rotation: Math.PI
-  });
-
-  // 13. Снежинки-круги
-  shapes.push({
-    type: 'circle',
-    x: cx - S * 0.36,
-    y: groundY - S * 0.52,
-    w: S * 0.045,
-    h: S * 0.045,
-    rotation: 0
-  });
-  shapes.push({
-    type: 'circle',
-    x: cx + S * 0.13,
-    y: groundY - S * 0.88,
-    w: S * 0.05,
-    h: S * 0.05,
-    rotation: 0
-  });
-
-  selectedIndex = shapes.length - 1;
+  selectedIndex = -1; // Чистый старт без рамок выделения
 }
 
 window.addEventListener('load', () => {
@@ -452,7 +399,7 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
       selectedIndex = shapes.length > 0 ? shapes.length - 1 : -1;
       hint.textContent = 'Режим Рисование · Рисуй фигуры · Редактируется только последняя';
     } else {
-      selectedIndex = shapes.length > 0 ? shapes.length - 1 : -1;
+      selectedIndex = -1;
       hint.textContent = 'Режим Редактирование · Кликай по фигурам · Рисовать нельзя';
     }
     updateToolsState();
