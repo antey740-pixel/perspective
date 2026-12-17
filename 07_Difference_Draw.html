@@ -87,6 +87,36 @@
     border-color: #8a5acc;
   }
 
+  #finishPoly {
+    background: #1d3b28;
+    border-color: #2ecc71;
+    color: #9effbf;
+    font-weight: 700;
+  }
+  #finishPoly:hover:not(:disabled) {
+    background: #275237;
+  }
+  #finishPoly:disabled {
+    background: #222;
+    border-color: #333;
+    color: #888;
+  }
+
+  #deleteSel {
+    background: #3b1d1d;
+    border-color: #c0392b;
+    color: #ffb3b3;
+    font-weight: 700;
+  }
+  #deleteSel:hover:not(:disabled) {
+    background: #522424;
+  }
+  #deleteSel:disabled {
+    background: #222;
+    border-color: #333;
+    color: #888;
+  }
+
   .divider {
     width: 1.5px;
     height: 22px;
@@ -159,10 +189,16 @@
   <button class="tool" data-tool="circle" title="Круг">◯</button>
   <button class="tool" data-tool="triangle" title="Треугольник">△</button>
   <button class="tool" data-tool="roundTriangle" title="Скруглённый треугольник">▽</button>
+  <button class="tool" data-tool="poly" title="Ломаная (полигон)" aria-label="Ломаная">⬡</button>
+
+  <button id="finishPoly" title="Замкнуть ломаную" aria-label="Замкнуть ломаную" style="display:none">✓</button>
+
+  <button id="deleteSel" title="Удалить выбранную фигуру" aria-label="Удалить выбранную фигуру" style="display:none">🗑</button>
 
   <div class="divider"></div>
 
-  <button id="undo" title="Отмена" aria-label="Отмена">↩</button>
+  <button id="undo" title="Отмена (Ctrl+Z)" aria-label="Отмена">↩</button>
+  <button id="redo" title="Повтор (Ctrl+Y)" aria-label="Повтор">↪</button>
   <button id="clear" title="Очистить" aria-label="Очистить">✕</button>
   <button id="save" title="Сохранить" aria-label="Сохранить">💾</button>
 </div>
@@ -180,6 +216,10 @@ const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const wrap = document.querySelector('.canvas-wrap');
 const hint = document.getElementById('hint');
+const finishPolyBtn = document.getElementById('finishPoly');
+const deleteBtn = document.getElementById('deleteSel');
+const undoBtn = document.getElementById('undo');
+const redoBtn = document.getElementById('redo');
 
 let shapes = [];
 let currentTool = 'pen';
@@ -195,6 +235,17 @@ let editStart = null;
 let originalShape = null;
 let scaleOrigin = null;
 
+// ——— Инструмент «Ломаная» ———
+let activePoly = [];
+let draggingPolyIndex = -1;
+let dragPolyOrig = null;
+let hidePolyOverlay = false;
+
+// ——— История Undo/Redo ———
+let history = [];
+let historyIndex = -1;
+const HISTORY_LIMIT = 100;
+
 function resize() {
   dpr = window.devicePixelRatio || 1;
   const rect = wrap.getBoundingClientRect();
@@ -207,6 +258,61 @@ function resize() {
   render();
 }
 window.addEventListener('resize', resize);
+
+// ——— Снимки состояния ———
+function snapshot() {
+  return {
+    shapes: shapes.map(cloneShape),
+    activePoly: activePoly.map(p => ({ x: p.x, y: p.y }))
+  };
+}
+
+function restore(snap) {
+  shapes = snap.shapes.map(cloneShape);
+  activePoly = snap.activePoly.map(p => ({ x: p.x, y: p.y }));
+  selectedIndex = -1;
+  activeHandle = null;
+  editStart = null;
+  originalShape = null;
+  scaleOrigin = null;
+  draggingPolyIndex = -1;
+  dragPolyOrig = null;
+  isDrawing = false;
+  currentPoints = [];
+}
+
+function pushHistory() {
+  history = history.slice(0, historyIndex + 1);
+  history.push(snapshot());
+  if (history.length > HISTORY_LIMIT) history.shift();
+  historyIndex = history.length - 1;
+  updateUndoRedo();
+}
+
+function updateUndoRedo() {
+  undoBtn.disabled = historyIndex <= 0;
+  redoBtn.disabled = historyIndex >= history.length - 1;
+}
+
+function undo() {
+  if (historyIndex <= 0) return;
+  historyIndex--;
+  restore(history[historyIndex]);
+  updateUndoRedo();
+  updateFinishBtn();
+  updateDeleteBtn();
+  render();
+}
+
+function redo() {
+  if (historyIndex >= history.length - 1) return;
+  historyIndex++;
+  restore(history[historyIndex]);
+  updateUndoRedo();
+  updateFinishBtn();
+  updateDeleteBtn();
+  render();
+}
 
 // ——— Сглаживание замкнутого контура (Chaikin, 3 итерации) ———
 function smoothClosedPolygon(points, iterations = 3) {
@@ -256,7 +362,7 @@ function traceSmoothOpenPath(ctx, pts) {
   ctx.quadraticCurveTo(prev.x, prev.y, last.x, last.y);
 }
 
-// ——— Стартовая композиция точно по референсу ———
+// ——— Стартовая композиция по референсу ———
 function createNewYearScene() {
   const w = wrap.clientWidth || 400;
   const h = wrap.clientHeight || 600;
@@ -396,13 +502,19 @@ function createNewYearScene() {
 
 window.addEventListener('load', () => {
   resize();
-  if (shapes.length === 0) createNewYearScene();
+  if (shapes.length === 0) {
+    createNewYearScene();
+    pushHistory();
+  }
+  updateUndoRedo();
   render();
 });
 
 setTimeout(() => {
   if (shapes.length === 0) {
     createNewYearScene();
+    pushHistory();
+    updateUndoRedo();
     render();
   }
 }, 100);
@@ -421,41 +533,122 @@ function goBack() {
 }
 document.getElementById('back').addEventListener('click', goBack);
 
-function updateToolsState() {
-  const tools = document.querySelectorAll('.tool');
-  tools.forEach(btn => {
-    btn.disabled = currentMode === 'edit';
-  });
+// ——— Кнопки состояния UI ———
+function updateFinishBtn() {
+  const show = currentMode === 'draw' && currentTool === 'poly';
+  finishPolyBtn.style.display = show ? '' : 'none';
+  finishPolyBtn.disabled = !(show && activePoly.length >= 3);
 }
 
+function updateDeleteBtn() {
+  const can = currentMode === 'edit' && selectedIndex >= 0 && selectedIndex < shapes.length;
+  deleteBtn.disabled = !can;
+}
+
+function updateModeUI() {
+  const isEdit = currentMode === 'edit';
+  document.querySelectorAll('.tool').forEach(b => {
+    b.style.display = isEdit ? 'none' : '';
+    b.disabled = isEdit;
+  });
+  deleteBtn.style.display = isEdit ? '' : 'none';
+  updateFinishBtn();
+  updateDeleteBtn();
+}
+
+// ——— Ломаная: завершение ———
+function commitActivePoly() {
+  if (activePoly.length === 0) return false;
+
+  if (activePoly.length >= 3) {
+    shapes.push({
+      type: 'pen',
+      points: activePoly.map(p => ({ x: p.x, y: p.y })),
+      rotation: 0
+    });
+    selectedIndex = shapes.length - 1;
+  }
+
+  activePoly = [];
+  draggingPolyIndex = -1;
+  dragPolyOrig = null;
+  updateFinishBtn();
+  pushHistory();
+  return true;
+}
+
+function flushActivePoly() {
+  if (activePoly.length > 0) commitActivePoly();
+}
+
+finishPolyBtn.addEventListener('click', () => {
+  if (currentMode !== 'draw' || currentTool !== 'poly') return;
+  if (activePoly.length < 3) return;
+  commitActivePoly();
+  render();
+});
+
+// ——— Удаление выбранной фигуры ———
+function deleteSelected() {
+  if (currentMode !== 'edit') return;
+  if (selectedIndex < 0 || selectedIndex >= shapes.length) return;
+  shapes.splice(selectedIndex, 1);
+  selectedIndex = -1;
+  pushHistory();
+  updateDeleteBtn();
+  render();
+}
+deleteBtn.addEventListener('click', deleteSelected);
+
+// ——— Режимы ———
 document.querySelectorAll('.mode-btn').forEach(btn => {
   btn.addEventListener('click', () => {
+    if (btn.dataset.mode === currentMode) return;
+    flushActivePoly();
+
     document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     currentMode = btn.dataset.mode;
 
     if (currentMode === 'draw') {
       selectedIndex = shapes.length > 0 ? shapes.length - 1 : -1;
-      hint.textContent = 'Режим Рисование · Рисуй фигуры · Редактируется только последняя';
+      hint.textContent = currentTool === 'poly'
+        ? 'Режим Рисование · Ломаная: тыкай — точки, тяни красные; ✓ — замкнуть'
+        : 'Режим Рисование · Рисуй фигуры · Редактируется только последняя';
     } else {
       selectedIndex = -1;
       hint.textContent = 'Режим Редактирование · Кликай по фигурам · Рисовать нельзя';
     }
-    updateToolsState();
+    updateModeUI();
     render();
   });
 });
 
+// ——— Инструменты ———
 document.querySelectorAll('.tool').forEach(btn => {
   btn.addEventListener('click', () => {
     if (currentMode !== 'draw' || btn.disabled) return;
+
+    if (currentTool === 'poly' && btn.dataset.tool !== 'poly') {
+      flushActivePoly();
+    }
+
     document.querySelectorAll('.tool').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     currentTool = btn.dataset.tool;
+
+    if (currentMode === 'draw') {
+      hint.textContent = currentTool === 'poly'
+        ? 'Режим Рисование · Ломаная: тыкай — точки, тяни красные; ✓ — замкнуть'
+        : 'Режим Рисование · Рисуй фигуры · Редактируется только последняя';
+    }
+    updateFinishBtn();
+    render();
   });
 });
 
-updateToolsState();
+updateModeUI();
+updateUndoRedo();
 
 function getBounds(s) {
   if (s.type === 'pen') {
@@ -550,8 +743,45 @@ function drawShape(s, isPreview = false) {
         ctx.lineTo(s.points[i].x, s.points[i].y);
       }
       ctx.closePath();
-      ctx.fill();
+      // evenodd — для самопересечений работает правило difference
+      ctx.fill('evenodd');
     }
+  }
+
+  ctx.restore();
+}
+
+// ——— Отрисовка красной ломаной ———
+function drawPolyOverlay() {
+  if (hidePolyOverlay) return;
+  if (currentMode !== 'draw' || currentTool !== 'poly') return;
+  if (activePoly.length === 0) return;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+
+  if (activePoly.length >= 2) {
+    ctx.strokeStyle = '#ff2d2d';
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(activePoly[0].x, activePoly[0].y);
+    for (let i = 1; i < activePoly.length; i++) {
+      ctx.lineTo(activePoly[i].x, activePoly[i].y);
+    }
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < activePoly.length; i++) {
+    const p = activePoly[i];
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff2d2d';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
   }
 
   ctx.restore();
@@ -647,6 +877,8 @@ function render(previewShape = null) {
       drawHandles(shapes[selectedIndex]);
     }
   }
+
+  drawPolyOverlay();
 }
 
 function getPos(e) {
@@ -749,6 +981,29 @@ function startDraw(e) {
       }
     }
     selectedIndex = found;
+    updateDeleteBtn();
+    render();
+    return;
+  }
+
+  // ——— Инструмент «Ломаная» ———
+  if (currentTool === 'poly') {
+    let idx = -1;
+    let best = 24;
+    for (let i = 0; i < activePoly.length; i++) {
+      const d = Math.hypot(pos.x - activePoly[i].x, pos.y - activePoly[i].y);
+      if (d < best) { best = d; idx = i; }
+    }
+    if (idx >= 0) {
+      draggingPolyIndex = idx;
+      dragPolyOrig = { x: activePoly[idx].x, y: activePoly[idx].y };
+      return;
+    }
+
+    activePoly.push({ x: pos.x, y: pos.y });
+    selectedIndex = -1;
+    pushHistory();
+    updateFinishBtn();
     render();
     return;
   }
@@ -786,6 +1041,12 @@ function moveDraw(e) {
   e.preventDefault();
   const pos = getPos(e);
 
+  if (draggingPolyIndex >= 0 && draggingPolyIndex < activePoly.length) {
+    activePoly[draggingPolyIndex] = { x: pos.x, y: pos.y };
+    render();
+    return;
+  }
+
   if (activeHandle && selectedIndex >= 0) {
     applyTransform(shapes[selectedIndex], activeHandle, pos);
     render();
@@ -816,7 +1077,23 @@ function moveDraw(e) {
 }
 
 function endDraw(e) {
+  if (draggingPolyIndex >= 0) {
+    const p = activePoly[draggingPolyIndex];
+    if (p && dragPolyOrig &&
+        Math.hypot(p.x - dragPolyOrig.x, p.y - dragPolyOrig.y) > 0.5) {
+      pushHistory();
+    }
+    draggingPolyIndex = -1;
+    dragPolyOrig = null;
+    render();
+    return;
+  }
+
   if (activeHandle) {
+    const pos = getPos(e.changedTouches ? e.changedTouches[0] : e);
+    if (editStart && Math.hypot(pos.x - editStart.x, pos.y - editStart.y) > 0.5) {
+      pushHistory();
+    }
     activeHandle = null;
     originalShape = null;
     scaleOrigin = null;
@@ -832,6 +1109,7 @@ function endDraw(e) {
       const smoothed = smoothClosedPolygon(currentPoints, 3);
       shapes.push({ type: 'pen', points: smoothed, rotation: 0 });
       selectedIndex = shapes.length - 1;
+      pushHistory();
     }
     currentPoints = [];
     render();
@@ -851,6 +1129,7 @@ function endDraw(e) {
   if (Math.abs(w) > 5 && Math.abs(h) > 5) {
     shapes.push({ type: currentTool, x: startX, y: startY, w, h, rotation: 0 });
     selectedIndex = shapes.length - 1;
+    pushHistory();
   }
   render();
 }
@@ -865,35 +1144,50 @@ canvas.addEventListener('touchmove', moveDraw, { passive: false });
 canvas.addEventListener('touchend', endDraw);
 canvas.addEventListener('touchcancel', endDraw);
 
-function undo() {
-  if (shapes.length === 0) return;
-  shapes.pop();
-  selectedIndex = shapes.length > 0 ? shapes.length - 1 : -1;
-  render();
-}
+// ——— Управление ———
+undoBtn.addEventListener('click', undo);
+redoBtn.addEventListener('click', redo);
 
-document.getElementById('undo').addEventListener('click', undo);
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+
+  if (mod && key === 'z') {
     e.preventDefault();
-    undo();
+    if (e.shiftKey) redo(); else undo();
+  } else if (mod && key === 'y') {
+    e.preventDefault();
+    redo();
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && currentMode === 'edit' && selectedIndex >= 0) {
+    e.preventDefault();
+    deleteSelected();
   }
 });
 
 document.getElementById('clear').addEventListener('click', () => {
+  if (shapes.length === 0 && activePoly.length === 0) return;
   shapes = [];
+  activePoly = [];
   selectedIndex = -1;
+  draggingPolyIndex = -1;
+  dragPolyOrig = null;
+  pushHistory();
+  updateFinishBtn();
+  updateDeleteBtn();
   render();
 });
 
 document.getElementById('save').addEventListener('click', () => {
   const prev = selectedIndex;
+  const prevHide = hidePolyOverlay;
+  hidePolyOverlay = true;
   selectedIndex = -1;
   render();
   const link = document.createElement('a');
   link.download = 'difference-art.png';
   link.href = canvas.toDataURL('image/png');
   link.click();
+  hidePolyOverlay = prevHide;
   selectedIndex = prev;
   render();
 });
